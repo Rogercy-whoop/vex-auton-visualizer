@@ -45,7 +45,9 @@ commits were made the same way but predate it.
 | `reference/…/include/auto-Template/` | Corresponding headers |
 
 The control template was supplied by my school's coach. It closely resembles
-the publicly available JAR Template. **I did not write the control library.**
+the publicly available [JAR-Template](https://github.com/JacksonAreaRobotics/JAR-Template),
+whose licence notice (MIT, © 2023 2775Josh) is in
+[LICENSES/JAR-Template.txt](LICENSES/JAR-Template.txt). **I did not write the control library.**
 
 It is included for one reason: this project works by compiling my unmodified
 `autons.cpp` against a *mock* of that template's interface, and a mock with

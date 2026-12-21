@@ -144,6 +144,26 @@ it had on 27 Sep.
 
 ---
 
+## 21 Dec — ready for teams outside the club
+
+- **The first try failed.** The public JAR-Template, exactly as downloaded, did
+  not compile: our club's copy keeps the template in a differently named folder,
+  and v1.2 has functions ours lacks.
+- **The two versions also behave differently.** v1.0 stops the motors at the end
+  of each move; v1.2 leaves them running. The build now tells them apart from the
+  compiled symbol table, and the simulator reproduces both.
+- **Checked against the original.** The template's own `drive.cpp`, compiled and
+  run in closed loop with the same drivetrain model, gives the same path as the
+  simulator at every 10 ms step, for both versions.
+- **A bug found by using it.** On an older project of ours the robot drove over
+  blocks without collecting any: a robot with no profile was assumed to collect
+  with its intake turning forward, and ours collects in reverse. The viewer now
+  guesses from the code and lets the user correct it.
+- **Timed properly for the first time.** From edit to result took 16–20 s. It
+  now takes about 5.
+
+---
+
 ## Video
 
 Screen recordings are too large to keep in the repository, so the demo is on

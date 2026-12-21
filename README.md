@@ -6,9 +6,11 @@ It compiles a team's real, unmodified VEXcode project on a laptop, replays each 
 
 **[Open the live demo](https://rogercy-whoop.github.io/vex-auton-visualizer/)** — our routines, in the browser, nothing to install. · **[Watch the 3-minute video](https://youtu.be/s8Q0fXsbY5Q)**
 
-Built by VEX team **117V**, and designed so every team in our school's club can use it with their own robot and their own code.
+**[Use it with your own code](#quick-start-windows)** — for any team whose VEXcode project is built on JAR-Template.
 
-**Status (Oct 2026): used by every team in SFLS's robotics club.** All four teams, **117V**, **11117V**, **116X-323** and **3778W**, have their VEXcode projects running in it and have opened their own results. Every project compiled and ran unchanged, with no change to the simulator needed for any of them. The three newer robot profiles are provisional until those teams supply their measurements. See the [build log](docs/BUILD-LOG.md#27-sep--every-team-in-the-club).
+I designed and directed this project; an AI coding assistant wrote the code. [Who did what](#authorship-and-credits).
+
+**Used by every team in SFLS's robotics club.** All four teams, **117V**, **11117V**, **116X-323** and **3778W**, have their VEXcode projects running in it and have opened their own results. Every project compiled and ran unchanged, with no change to the simulator needed for any of them. Since December 2026 it also builds the public JAR-Template as downloaded, so teams outside our club can use it. The three newer robot profiles are provisional until those teams supply their measurements. See the [build log](docs/BUILD-LOG.md#27-sep--every-team-in-the-club).
 
 ![The viewer: lanyou at the loader, with the code panel open on the line that is running](docs/media/viewer.png)
 
@@ -76,6 +78,8 @@ Set your robot's size and capacity there too. Gains, timeouts, wheel size and ge
 
 **What it needs from your code:** JAR-Template's `Drive` class, a tank drive, and routines written as `void name()` in `autons.cpp`. LemLib, EZ-Template, PROS and holonomic drives are not supported.
 
+**Tried it?** Please [tell us how it went](https://github.com/Rogercy-whoop/vex-auton-visualizer/issues/new/choose), especially where the real robot did something else.
+
 More ways to run it, including rebuilding on every save and packaging results for someone else, are in **[docs/FOR-TEAMS.md](docs/FOR-TEAMS.md)**.
 
 ---
@@ -130,7 +134,7 @@ Building the simulator meant reading our control template line by line. The full
 - **That was a trade, not a bug.** Timeout-driven moves are inaccurate but repeatable, and they make the 15 s time budget exact. On a known field, that trade pays.
 - **Turn radius has a closed form.** With both loops saturated, `R = track × drive_max_v / (2 × heading_max_v)` — the ratio we had been tuning by feel.
 - **A blocked robot's encoders stop**, so its distance PID sees no progress and runs out its whole timeout.
-- **A swing ignores its own voltage limit.** The template clamps swings with `turn_max_voltage`; the `swing_max_voltage` you set is never used.
+- **A swing ignores its own voltage limit.** The template clamps swings with `turn_max_voltage`; the `swing_max_voltage` you set is never used. (Someone had [reported this](https://github.com/JacksonAreaRobotics/JAR-Template/issues/12) in 2024; we ran into it independently.)
 
 ---
 
@@ -159,7 +163,7 @@ A simulator is only useful if it is honest about where it is guessing.
 
 **The code in `mock/`, `harness/`, `tools/` and `viewer/` was written with Claude, Anthropic's AI coding assistant, under my direction:** I set the requirements, and reviewed and corrected each stage. Later commits carry a `Co-Authored-By` trailer; the earliest commits were made the same way but predate it.
 
-**The control template is not mine.** The files under `reference/…/auto-Template/` were supplied by our coach and closely resemble the public JAR Template. They are included so the stand-ins can be checked against the interface they imitate. [ATTRIBUTION.md](ATTRIBUTION.md) breaks this down file by file.
+**The control template is not mine.** The files under `reference/…/auto-Template/` were supplied by our coach and closely resemble the public [JAR-Template](https://github.com/JacksonAreaRobotics/JAR-Template) (MIT, © 2023 2775Josh; [notice](LICENSES/JAR-Template.txt)). They are included so the stand-ins can be checked against the interface they imitate. [ATTRIBUTION.md](ATTRIBUTION.md) breaks this down file by file.
 
 Field dimensions come from the public VEX 2025–26 V5RC *Push Back* field specification drawings; the field is drawn from those measurements, and no VEX artwork is redistributed.
 

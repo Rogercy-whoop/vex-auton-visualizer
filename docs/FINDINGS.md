@@ -275,7 +275,10 @@ no swing ever sees; every swing runs at the turn limit, 12 V.
 
 **How I found it:** making the simulator work for other teams meant adding
 swings, and transcribing the template line by line put the two names side by
-side.
+side. It turned out not to be news: albertexye had reported it to JAR-Template
+in September 2024
+([issue 12](https://github.com/JacksonAreaRobotics/JAR-Template/issues/12)), and
+it is still there in v1.2.0.
 
 **What it does, in simulation** — and this part depends on the uncalibrated
 drivetrain model, so read it as a direction, not a number: a 90° swing at the

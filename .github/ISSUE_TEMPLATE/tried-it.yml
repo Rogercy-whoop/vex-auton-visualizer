@@ -1,0 +1,25 @@
+name: My team tried it
+description: Tell us how it went, whether it worked or not.
+title: "Tried it: team "
+labels: ["tried-it"]
+body:
+  - type: input
+    id: team
+    attributes: { label: Team number, placeholder: "e.g. 1234A" }
+    validations: { required: true }
+  - type: dropdown
+    id: worked
+    attributes:
+      label: Did your routines show up?
+      options: ["Yes", "Partly", "No"]
+    validations: { required: true }
+  - type: dropdown
+    id: template
+    attributes:
+      label: JAR-Template version
+      options: ["v1.2", "v1.0 or v1.1", "Not sure"]
+  - type: textarea
+    id: notes
+    attributes:
+      label: What matched your robot, and what didn't?
+      description: Differences from the real robot are the most useful thing you can report.
