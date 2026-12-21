@@ -29,7 +29,9 @@
   .head h1 { font-size: 14px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
   .head p { margin: 2px 0 0; font-size: 11px; color: var(--muted); }
   .head a { color: var(--accent); }
-  #default-robot { font-size: 11px; line-height: 1.5; color: var(--muted); margin: 7px 0; overflow-wrap: anywhere; }
+  #robot-setup .hint { display: block; margin: 0 0 7px; }
+  .rb-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 11.5px; color: var(--muted); }
+  .rb-row > span { flex: 1.5; min-width: 0; overflow-wrap: anywhere; }
   .body { flex: 1; overflow-y: auto; padding: 2px 18px 28px; }
   h2 { font-size: 10px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
 
@@ -179,12 +181,21 @@
         <button id="btn-default-start">Default</button>
       </div>
       <div id="presets"></div>
-      <div id="default-robot" hidden><b>Assuming a 15 × 15 in robot</b> with an intake motor called
-        <code>intake</code>. To describe yours, copy <code>profiles/TEMPLATE.json</code> into your project as
-        <code>vexsim-profile.json</code> and run again.</div>
       <div class="hint" style="margin-top:7px"><kbd>drag</kbd> the ghost robot to move it</div>
       <div class="hint"><kbd>drag</kbd> the blue knob to rotate · <kbd>shift</kbd> snaps 15°</div>
       <div class="hint"><kbd>alt</kbd> while dragging snaps to half tiles</div>
+
+      <div id="robot-setup" hidden>
+        <h2>Robot</h2>
+        <div class="hint">Guessed from your code. If blocks are not picked up where they should be, change it here.</div>
+        <div id="rb-combos"></div>
+        <div class="rb-row"><span>loader plate (pneumatic)</span><select id="rb-plate"></select></div>
+        <div class="grid3">
+          <div><div class="lab">length (in)</div><input id="rb-len" type="number" step="0.5"></div>
+          <div><div class="lab">width (in)</div><input id="rb-wid" type="number" step="0.5"></div>
+          <div><div class="lab">holds (blocks)</div><input id="rb-cap" type="number" step="1"></div>
+        </div>
+      </div>
 
       <h2>Intake</h2>
       <div class="kv"><span>carrying</span><span id="carried">0 / 0</span></div>
@@ -262,6 +273,7 @@
 <script src="../out/source.js"></script>
 <script src="../out/profile.js"></script>
 <script src="robot.js"></script>
+<script src="guess.js"></script>
 <script src="field.js"></script>
 <script src="collide.js"></script>
 <script src="sim.js"></script>

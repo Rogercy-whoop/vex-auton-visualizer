@@ -77,6 +77,54 @@ const MODEL_DEFAULTS = { load_factor: ROBOT.sim.load_factor, tau_s: ROBOT.sim.ta
 Object.assign(ROBOT.sim, readSaved('model', null, {}));
 
 // ---------------------------------------------------------------------------
+//  A robot with no profile: start from a guess (guess.js), let the user correct
+//  it here, and remember the answers for this project.
+// ---------------------------------------------------------------------------
+const GUESS = BUILD && BUILD.default_robot ? guessRobot(LOGS) : null;
+
+function applyRobotSetup() {
+  const saved = readSaved('robot', null, {});
+  for (const c of GUESS.combos) if (saved.roles && saved.roles[c.key]) c.role = saved.roles[c.key];
+  const rules = (role) => GUESS.combos.filter(c => c.role === role).map(c => c.rule);
+  ROBOT.intake.collect_when = rules('collect');
+  ROBOT.intake.eject_when   = rules('score');
+  ROBOT.intake.capacity     = saved.capacity || ROBOT.intake.capacity;
+  ROBOT.plate.pneumatic     = saved.plate !== undefined ? saved.plate : GUESS.plate;
+  ROBOT.length_in           = saved.length_in || ROBOT.length_in;
+  ROBOT.width_in            = saved.width_in  || ROBOT.width_in;
+}
+if (GUESS) applyRobotSetup();
+
+function buildRobotSetup() {
+  if (!GUESS) return;
+  $('robot-setup').hidden = false;
+  $('rb-len').value = ROBOT.length_in; $('rb-wid').value = ROBOT.width_in; $('rb-cap').value = ROBOT.intake.capacity;
+
+  $('rb-combos').innerHTML = GUESS.combos.length ? GUESS.combos.map((c, k) => {
+    const what = Object.entries(c.rule).filter(([, d]) => d !== 'stop').map(([m, d]) => `${esc(m)} ${d === 'fwd' ? 'forward' : d}`).join(' + ');
+    const opt = (role, text) => `<option value="${role}"${c.role === role ? ' selected' : ''}>${text}</option>`;
+    return `<div class="rb-row"><span>${what}</span><select data-k="${k}">` +
+           opt('collect', 'collects') + opt('score', 'scores') + opt('none', 'neither') + '</select></div>';
+  }).join('') : '<div class="hint">no intake motors found in these routines</div>';
+
+  $('rb-plate').innerHTML = ['', ...GUESS.pneumatics].map(n =>
+    `<option value="${esc(n)}"${n === ROBOT.plate.pneumatic ? ' selected' : ''}>${n ? esc(n) : 'none'}</option>`).join('');
+
+  $('robot-setup').onchange = (e) => {
+    if (e.target.dataset.k !== undefined) GUESS.combos[+e.target.dataset.k].role = e.target.value;
+    const num = (id, lo, hi, old) => { const x = parseFloat($(id).value); return x >= lo && x <= hi ? x : old; };
+    writeJSON(key('robot'), {
+      roles: Object.fromEntries(GUESS.combos.map(c => [c.key, c.role])),
+      plate: $('rb-plate').value,
+      capacity:  Math.round(num('rb-cap', 1, 40, ROBOT.intake.capacity)),
+      length_in: num('rb-len', 6, 24, ROBOT.length_in),
+      width_in:  num('rb-wid', 6, 24, ROBOT.width_in),
+    });
+    applyRobotSetup(); buildRobotSetup(); runSim(false); draw();
+  };
+}
+
+// ---------------------------------------------------------------------------
 //  Routine state
 // ---------------------------------------------------------------------------
 const DEFAULT_START = { x: 24, y: 24, h: 0 };
@@ -651,8 +699,8 @@ for (const [id, k] of [['in-x', 'x'], ['in-y', 'y'], ['in-h', 'h']]) {
 //  Drawing
 // ---------------------------------------------------------------------------
 // Motors worth labelling on the path: the ones the profile's intake rules name.
-const INTAKE_MOTORS = new Set([...Object.keys(ROBOT.intake.collect_when || {}),
-                               ...Object.keys(ROBOT.intake.eject_when || {})].map(n => n.toLowerCase()));
+const INTAKE_MOTORS = new Set([ROBOT.intake.collect_when, ROBOT.intake.eject_when, GUESS ? GUESS.combos.map(c => c.rule) : []].flat()
+                              .flatMap(r => Object.keys(r || {})).map(n => n.toLowerCase()));
 
 function drawPaths() {
   if (!sim) return;
@@ -962,7 +1010,7 @@ $('btn-reset-model').onclick = () => {
 $('storage').textContent = storageWorks() ? 'kept across F5' : 'blocked by browser';
 $('team-line').textContent = `${BUILD && BUILD.default_robot ? 'Project' : 'Team'} ${TEAM} · Push Back 2025-26` +
   (BUILD ? ` · compiled ${BUILD.built.slice(5, 16)}` : '');
-if (BUILD && BUILD.default_robot) $('default-robot').hidden = false;
+buildRobotSetup();
 if (BUILD) $('team-line').title = `built from ${BUILD.project} at ${BUILD.built}`;
 
 window.addEventListener('resize', resize);

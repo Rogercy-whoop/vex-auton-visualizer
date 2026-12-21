@@ -9,14 +9,10 @@
     "width_in": 8,
     "reach_in": 4.8,
     "side_deg": 15,
-    "capacity": 3,
+    "capacity": 6,
     "release_ms": 350,
-    "collect_when": {
-      "intake": "fwd"
-    },
-    "eject_when": {
-      "intake": "reverse"
-    }
+    "collect_when": {},
+    "eject_when": {}
   },
   "plate": {
     "pneumatic": "",

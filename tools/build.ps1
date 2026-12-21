@@ -196,8 +196,8 @@ $TeamName = if ($usingDefault) { $ProjName } else { "$($profileObj.team)" }
 Say ""
 Say "  project  $Project"
 if ($usingDefault) {
-  Say "  profile  none, so assuming a 15 x 15 in robot. To describe yours, copy"
-  Say "           profiles\TEMPLATE.json into the project as vexsim-profile.json"
+  Say "  profile  none, so the robot is guessed from the code. Check it in the viewer,"
+  Say "           under Robot"
 } else {
   Say "  profile  $Profile  (team $TeamName)"
 }

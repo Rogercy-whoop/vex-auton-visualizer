@@ -68,11 +68,11 @@ For any VEXcode Pro V5 project built on [JAR-Template](https://github.com/Jackso
 1. **Download this repository** (green **Code** button → *Download ZIP*) and unzip it.
 2. **Get a compiler.** Download [w64devkit](https://github.com/skeeto/w64devkit/releases) (the `x64` file), run it, and extract it into the folder from step 1. It installs nothing and needs no admin rights.
 3. **Drag your VEXcode project folder onto `run.bat`**, or double-click `run.bat` and choose the folder. If Windows warns about an unknown publisher, choose *More info → Run anyway*.
-4. Your routines open in the browser. **Drag the robot to where you start.**
+4. Your routines open in the browser. **Drag the robot to where you start**, and check the **Robot** section: which motor directions mean *collecting* is guessed from your code, and one menu corrects it.
 
 After changing your code, run it again. The first run takes about 20 seconds; after an edit it is about 5, because only the file you changed is compiled again.
 
-The simulator assumes a 15 × 15 in robot until you describe yours in a short [robot profile](profiles/README.md). The rest — gains, timeouts, wheel size, gearing — is read from your code.
+Set your robot's size and capacity there too. Gains, timeouts, wheel size and gearing are read from your code. For finer control, or to share one setup with your whole team, write a short [robot profile](profiles/README.md).
 
 **What it needs from your code:** JAR-Template's `Drive` class, a tank drive, and routines written as `void name()` in `autons.cpp`. LemLib, EZ-Template, PROS and holonomic drives are not supported.
 
@@ -101,6 +101,7 @@ tools/
 
 viewer/                THE SIMULATOR AND VIEWER — open index.html
   robot.js               robot defaults; a team's profile is merged on top
+  guess.js               a robot without a profile: what its motors probably do
   sim.js                 PID.cpp and the move loops, transcribed; the intake model
   collide.js             contact with walls, goals and loaders
   field.js               the Push Back field, from the official drawings

@@ -405,6 +405,7 @@ function runWait(st, ms, R, ticks, moveIdx, world) {
 //  Each motor must be in the listed state; "spin" means either direction.
 // ---------------------------------------------------------------------------
 function ruleMatches(rule, motors) {
+  if (Array.isArray(rule)) return rule.some(r => ruleMatches(r, motors));   // any of several
   const keys = rule ? Object.keys(rule) : [];
   if (!keys.length) return false;
   return keys.every(k => {
