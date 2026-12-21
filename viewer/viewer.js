@@ -182,10 +182,16 @@ function buildWarnings() {
                `which almost always means a <code>waitUntil()</code> on a sensor — and no sensor ever changes in ` +
                `simulation. Everything up to that point is shown.`);
 
-  if (sim.abort && sim.abort.reason === 'unsimulated') {
+  const CANNOT = {
+    'no-odom': 'steers by odometry, but <code>Drive chassis(...)</code> in main.cpp is set to ' +
+      '<code>ZERO_TRACKER_NO_ODOM</code>. On the robot, the position would never update.',
+    'no-coordinates': 'steers by odometry, which only starts when <code>chassis.set_coordinates(...)</code> is ' +
+      'called, and this routine has not called it. On the robot, the position would never update.',
+    'holonomic': 'moves the robot sideways, which this simulator does not model. It covers tank drives only.',
+  };
+  if (sim.abort && CANNOT[sim.abort.reason]) {
     add('bad', `<b>Path ends at ${lineRef(actionOf(sim.abort.move))}</b><br>` +
-      `<code>${sim.abort.name}()</code> steers by odometry, which is not simulated yet, so where the robot ` +
-      `goes from here would be a guess.`);
+      `<code>${sim.abort.name}()</code> ${CANNOT[sim.abort.reason]}`);
   } else if (sim.abort) {
     add('bad', `<b>Stopped at ${lineRef(actionOf(sim.abort.move))}</b><br>` +
       `Oblique contact with the ${sim.abort.name} at ${(sim.abort.t / 1000).toFixed(2)} s. ` +
@@ -193,6 +199,19 @@ function buildWarnings() {
       `guessing. The line shown is everything up to the impact.` +
       `<br><span class="dim">If you have not placed the start pose yet, do that first — a routine ` +
       `started in the wrong corner will drive into a wall almost immediately.</span>`);
+  }
+
+  // Things the routine used that the recorder could only stand in for.
+  const notes = {};
+  for (const a of LOGS[routine].actions) if (a.type === 'note') (notes[a.what] = notes[a.what] || []).push(a);
+  for (const what of Object.keys(notes)) {
+    const at = notes[what].slice(0, 3).map(lineRef).join(', ') + (notes[what].length > 3 ? ' …' : '');
+    add('info', /spinFor/.test(what)
+      ? `<b>${what}</b> is not simulated, so it takes no time here — ${at}`
+      : /background/.test(what)
+      ? `starts <b>${what}</b>, which does not run here — ${at}`
+      : `reads <b>${what}</b>, which is always 0 here. If the routine decides something from it, ` +
+        `the path may be wrong from there on — ${at}`);
   }
 
   const solid = sim.contacts.filter(c => !c.unpredictable);
@@ -211,7 +230,7 @@ function buildWarnings() {
     add('bad', `<b>finishes ${last.headingGap.toFixed(1)}° short of the last commanded heading</b> ` +
                `<span class="dim">(asked ${last.headingAsked}°, reached ${last.headingEnd.toFixed(1)}° — ${lineRef(actionOf(last.i))})</span>`);
 
-  const turns = sim.moves.filter(m => m.type !== 'drive');
+  const turns = sim.moves.filter(m => !isDistance(m));
   const worst = turns.reduce((w, m) => Math.abs(m.headingGap) > Math.abs(w.headingGap || 0) ? m : w, {});
   if (worst.headingGap !== undefined && Math.abs(worst.headingGap) > 3)
     add('info', `worst turn ends <b>${worst.headingGap.toFixed(1)}°</b> off target at ${lineRef(actionOf(worst.i))}`);
@@ -234,6 +253,9 @@ document.addEventListener('click', (e) => {
 // ---------------------------------------------------------------------------
 //  Move table
 // ---------------------------------------------------------------------------
+// Measured in inches (drive, point, pose) rather than degrees (turn, swing, aim).
+const isDistance = (m) => m.type === 'drive' || m.type === 'point' || m.type === 'pose';
+
 function buildMovesTable() {
   const tb = $('moves');
   tb.innerHTML = '';
@@ -243,7 +265,7 @@ function buildMovesTable() {
   for (const m of sim.moves) {
     const a = actionOf(m.i);
     const tr = document.createElement('tr');
-    const bad = m.type === 'drive' ? Math.abs(m.gap) > 2 : Math.abs(m.headingGap) > 2;
+    const bad = isDistance(m) ? Math.abs(m.gap) > 2 : Math.abs(m.headingGap) > 2;
     if (m.exit === 'hung') tr.className = 'hung'; else if (bad) tr.className = 'bad';
     const f1 = (v) => (v === undefined ? '' : v.toFixed(1));
     const hookOn = hooks.has(m.i);
@@ -251,7 +273,7 @@ function buildMovesTable() {
     const kind = m.type === 'swing' ? (m.side === 'left' ? 'swing L' : 'swing R') : m.type;
     tr.innerHTML =
         `<td>${a ? `<a class="lnk" data-file="${a.file}" data-line="${a.line}">${a.line}</a>` : ''}</td><td>${kind}</td>`
-      + (m.type === 'drive'
+      + (isDistance(m)
           ? `<td>${f1(m.asked)}</td><td>${f1(m.achieved)}</td><td>${f1(m.gap)}</td>`
           : `<td>${f1(m.headingAsked)}°</td><td>${f1(m.headingEnd)}°</td><td>${f1(m.headingGap)}°</td>`)
       + `<td>${m.ms}</td><td>${m.exit}</td>`
@@ -272,7 +294,7 @@ function buildMovesTable() {
     };
     tb.appendChild(tr);
     if (m.exit === 'timeout') timeouts++;
-    if (m.type === 'drive') worst = Math.max(worst, Math.abs(m.gap));
+    if (isDistance(m)) worst = Math.max(worst, Math.abs(m.gap));
   }
 
   $('sum-time').innerHTML = `<b>${(sim.duration_ms / 1000).toFixed(2)} s</b> total`;
@@ -355,7 +377,7 @@ function markCodeLines() {
   for (const s of sim.spans) {
     if (s.file !== codeFile || !codeEls[s.line]) continue;
     codeEls[s.line].classList.add('act');
-    if (s.type === 'drive' || s.type === 'turn' || s.type === 'swing') codeEls[s.line].classList.add('mv');
+    if (/^(drive|turn|swing)/.test(s.type)) codeEls[s.line].classList.add('mv');
   }
 }
 
@@ -630,7 +652,7 @@ for (const [id, k] of [['in-x', 'x'], ['in-y', 'y'], ['in-h', 'h']]) {
 // ---------------------------------------------------------------------------
 // Motors worth labelling on the path: the ones the profile's intake rules name.
 const INTAKE_MOTORS = new Set([...Object.keys(ROBOT.intake.collect_when || {}),
-                               ...Object.keys(ROBOT.intake.eject_when || {})]);
+                               ...Object.keys(ROBOT.intake.eject_when || {})].map(n => n.toLowerCase()));
 
 function drawPaths() {
   if (!sim) return;
@@ -694,7 +716,7 @@ function drawPaths() {
       const a = ev.action;
       let label = null, color = null;
       if (a.type === 'pneumatic') { label = `${a.name} ${a.state ? 'on' : 'off'}`; color = a.state ? '#c8721a' : '#8a8f96'; }
-      if (a.type === 'motor' && INTAKE_MOTORS.has(a.name)) { label = a.action === 'stop' ? `${a.name} stop` : a.name; color = '#2a9d5c'; }
+      if (a.type === 'motor' && INTAKE_MOTORS.has(a.name.toLowerCase())) { label = a.action === 'stop' ? `${a.name} stop` : a.name; color = '#2a9d5c'; }
       if (!label) continue;
       const s = toScreen(ev.x, ev.y);
       ctx.fillStyle = color; ctx.beginPath(); ctx.arc(s.x, s.y, 3, 0, Math.PI * 2); ctx.fill();
@@ -938,8 +960,9 @@ $('btn-reset-model').onclick = () => {
 };
 
 $('storage').textContent = storageWorks() ? 'kept across F5' : 'blocked by browser';
-$('team-line').textContent = `Team ${TEAM} · Push Back 2025-26` +
+$('team-line').textContent = `${BUILD && BUILD.default_robot ? 'Project' : 'Team'} ${TEAM} · Push Back 2025-26` +
   (BUILD ? ` · compiled ${BUILD.built.slice(5, 16)}` : '');
+if (BUILD && BUILD.default_robot) $('default-robot').hidden = false;
 if (BUILD) $('team-line').title = `built from ${BUILD.project} at ${BUILD.built}`;
 
 window.addEventListener('resize', resize);

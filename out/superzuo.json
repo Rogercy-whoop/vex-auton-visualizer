@@ -2,7 +2,7 @@
   "routine": "superzuo",
   "duration_ms": 15050,
   "overran": false,
-  "geometry": {"wheel_diameter_in":3.25,"wheel_ratio":0.75,"gyro_scale":360,"cartridge_rpm":600},
+  "geometry": {"wheel_diameter_in":3.25,"wheel_ratio":0.75,"gyro_scale":360,"cartridge_rpm":600,"template":"1.0","odom":true},
   "actions": [
     {"i":0,"t_ms":0,"file":"autons.cpp","line":11,"type":"config","loop":"drive","max_v":12,"kp":0.7,"ki":0.01,"kd":0,"starti":0},
     {"i":1,"t_ms":0,"file":"autons.cpp","line":12,"type":"config","loop":"heading","max_v":12,"kp":0.1,"ki":0.002,"kd":0.7,"starti":0},

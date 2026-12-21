@@ -118,10 +118,12 @@ start: the same pose turned 180° about the field centre.
 
 ## What the simulator cannot handle yet
 
-- **`drive_to_point()` / `turn_to_point()`** steer by odometry, which is not
-  simulated. A routine that uses them is shown up to that line and stops with
-  a note saying why.
-- **Sensors the path depends on** — distance sensors, optical sensors — are not
-  simulated. Nothing in the simulation ever changes a sensor reading, so a
-  `waitUntil()` on one never finishes; the build stops such a routine after
-  three minutes of simulated time and says so.
+- **Holonomic drives.** `holonomic_drive_to_pose()` moves sideways, which the
+  drivetrain model cannot. The path ends at that line.
+- **Sensors.** Every sensor reads zero. The viewer lists each line of a routine
+  that reads one. A `waitUntil()` on a sensor usually never finishes; the build
+  stops such a routine after three minutes of simulated waiting and says so.
+- **Odometry error.** Moves like `drive_to_point()` are simulated with perfect
+  odometry. They need a tracking setup in `main.cpp` and a call to
+  `set_coordinates()`, as on the robot; without both, the path ends there.
+- **`spinFor()` and background tasks.** Noted with their line numbers, not run.

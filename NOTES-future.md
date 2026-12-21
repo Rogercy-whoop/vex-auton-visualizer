@@ -117,15 +117,15 @@ optimisation works.
 
 ---
 
-## 6. Odometry
+## 6. Odometry drift
 
-`drive_to_point()` and `turn_to_point()` steer by odometry, so routines that
-use them currently stop at that line.
+`drive_to_point()`, `drive_to_pose()` and `turn_to_point()` are simulated, but
+with perfect odometry: the robot always knows where it is.
 
-*Needs:* transcribe `odom.cpp`'s arc integration and the point-to-point loops
-from `drive.cpp`, fed by the simulated encoders and gyro. Straightforward —
-the template's code is already understood (see FINDINGS, lessons 4 and 5) —
-but only worth doing once a team actually uses these calls.
+*Needs:* feed `odom.cpp`'s arc integration from the simulated encoders and gyro,
+plus a measured error for each -- wheel slip in turns for a robot without
+tracking wheels, gyro drift for all of them. Without those measurements it would
+reproduce the perfect answer with more code.
 
 ---
 
@@ -144,9 +144,9 @@ Each needs a measured rate, not artwork.
 
 ## 8. Things the model deliberately leaves out
 
-- **Sensors the path depends on** (distance, optical). A stub would return a
-  fake reading and the simulation would be silently wrong, so they are not
-  stubbed; a routine that waits on one is stopped after three minutes.
+- **Sensor readings.** Every sensor reads zero, and each line of a routine that
+  reads one is listed as a warning, so the simulation is never silently wrong. A
+  routine that waits on one is stopped after three minutes.
 - **Other robots.** No interaction model.
 - **Other games.** The field is Push Back. The recorder and simulator are
   game-independent; a new season needs a new `field.js`.

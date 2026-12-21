@@ -11,24 +11,37 @@
 //  written, except that three files are swapped for stand-ins:
 //
 //      vex.h                      -> this file
-//      auto-Template/drive.h      -> mock/auto-Template/drive.h
-//      auto-Template/drive.cpp    -> mock/drive.cpp
+//      <template>/drive.h         -> mock/auto-Template/drive.h
+//      <template>/drive.cpp       -> mock/drive.cpp
+//
+//  (<template> is whatever folder the project keeps it in: JAR-Template in a
+//  fresh download, auto-Template in ours. The build finds it.)
 //
 //  Everything else -- autons.cpp, robot-config.cpp, main.cpp, the team's own
 //  helpers, and the rest of the template (PID, odom, util) -- is the team's
 //  real code, compiled unchanged. That is what lets another team use this by
 //  filling in a robot profile rather than writing any code.
 //
-//  The API surface below covers what our school's template-based projects
-//  use: motors, pneumatics, the inertial sensor, the controller, the brain's
-//  screen, tasks and the competition object. Sensors that return readings the
-//  path depends on (distance, optical) are deliberately NOT stubbed: a stub
-//  would return a fake number and the simulation would be silently wrong.
+//  The API surface below covers what template-based projects normally use:
+//  motors, pneumatics, sensors, the controller, the brain's screen, tasks and
+//  the competition object.
+//
+//  A sensor here always reads zero, because nothing is really moving. That is
+//  harmless when a robot merely HAS a distance sensor, and wrong when a routine
+//  acts on one. So every reading taken inside a routine leaves a NOTE in the
+//  log with its line number, and the viewer lists them as warnings: a
+//  limitation the user can see, instead of a fake number they cannot.
 // ============================================================================
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
 #include <source_location>
+#include <string>
+#include <vector>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -42,6 +55,12 @@
 // did, and the extra one is filled in by the compiler.
 using src_loc = std::source_location;
 
+namespace sim {
+// "This routine used something the simulator does not model, here." Recorded
+// once per line of code; the viewer turns each into a warning.
+void note(const char* what, const std::source_location& at);
+}
+
 namespace vex {
 
 // ---------------------------------------------------------------- enums ----
@@ -50,8 +69,14 @@ namespace vex {
 enum directionType { fwd, reverse, forward = fwd };
 enum unitsType     { pct, percent = pct, volt, rpm, dps, deg, degrees = deg, rev, turns = rev };
 enum timeUnits     { sec, seconds = sec, msec };
+enum distanceUnits { mm, in, inches = in, cm };
 enum brakeType     { coast, brake, hold };
 enum gearSetting   { ratio36_1, ratio18_1, ratio6_1 };
+enum class ledState { on, off };
+using velocityUnits = unitsType;      // the SDK's names for the same few units:
+using percentUnits  = unitsType;      // velocityUnits::pct, rotationUnits::deg,
+using rotationUnits = unitsType;      // voltageUnits::volt ...
+using voltageUnits  = unitsType;
 enum controllerType { primary, partner };
 enum fontType {
   mono12, mono15, mono20, mono30, mono40, mono60, monoS, monoM, monoL, monoXL, monoXXL,
@@ -72,15 +97,21 @@ inline constexpr color black{0x000000}, white{0xFFFFFF}, red{0xFF0000}, green{0x
 // Simulated match time in ms. Every mock action that takes time on the robot
 // advances it, which is why Tauto.time() prints a meaningful number.
 double sim_now_ms();
-void   sim_advance_ms(double ms);
+void   sim_advance_ms(double ms);        // a move: advances by its timeout
+void   sim_wait_ms(double ms);           // a wait, sleep or waitUntil()
 void   sim_reset();
 
 // Thrown when a routine runs far past any real match length. In simulation no
 // sensor ever changes, so a waitUntil() on one -- or a while(true) with a wait
 // inside -- would otherwise run forever. The harness catches this, keeps what
 // was recorded up to that point, and flags the routine.
+//
+// Waiting and moving are limited separately. The recorder does not know how
+// long a move really takes, only its timeout, and the public template allows
+// 5 s a move -- so forty honest moves add up to more than three minutes here.
 struct overrun { double at_ms; };
-inline constexpr double SIM_LIMIT_MS = 180000;   // 3 min; skills is 60 s
+inline constexpr double WAIT_LIMIT_MS = 180000;   // 3 min spent waiting; skills is 60 s
+inline constexpr double SIM_LIMIT_MS  = 1800000;  // 30 min in all
 
 // ------------------------------------------------------------- 3-wire ------
 struct triport {
@@ -134,12 +165,22 @@ struct _battery {
   template <typename... A> double current(A...)  { return 0; }
 };
 
+struct _sdcard {
+  bool isInserted() { return false; }
+  template <typename... A> int loadfile(A...)   { return 0; }
+  template <typename... A> int savefile(A...)   { return 0; }
+  template <typename... A> int appendfile(A...) { return 0; }
+};
+
 class brain {
 public:
-  _screen  Screen;
-  triport  ThreeWirePort;
-  timer    Timer;
-  _battery Battery;
+  _screen    Screen;
+  triport    ThreeWirePort;
+  vex::timer Timer;
+  _battery   Battery;
+  _sdcard    SDcard;
+  double timer(timeUnits u) { return Timer.time(u); }
+  void   resetTimer()       { Timer.clear(); }
 };
 
 class controller {
@@ -179,61 +220,107 @@ public:
   void stop(src_loc at = src_loc::current());
   void stop(brakeType b, src_loc at = src_loc::current());
 
-  template <typename... A> bool spinFor(A...) { return true; }
-  template <typename... A> bool spinToPosition(A...) { return true; }
-  template <typename... A> double position(A...)    { return 0; }
-  template <typename... A> double velocity(A...)    { return 0; }
+  // spinFor() and friends turn a motor by an angle or for a time. How long that
+  // takes depends on its load, so they are noted, not simulated.
+  template <typename T> bool spinFor(directionType, T, src_loc at = src_loc::current()) { return unmodelled(at); }
+  template <typename T, typename U> bool spinFor(T, U, src_loc at = src_loc::current()) { return unmodelled(at); }
+  template <typename T, typename U> bool spinFor(directionType, T, U, src_loc at = src_loc::current()) { return unmodelled(at); }
+  template <typename T, typename U> bool spinFor(directionType, T, U, bool, src_loc at = src_loc::current()) { return unmodelled(at); }
+  template <typename T, typename U, typename V, typename W> bool spinFor(directionType, T, U, V, W, src_loc at = src_loc::current()) { return unmodelled(at); }
+  template <typename T, typename U, typename V, typename W> bool spinFor(directionType, T, U, V, W, bool, src_loc at = src_loc::current()) { return unmodelled(at); }
+  template <typename T, typename U, typename V, typename W> bool spinFor(T, U, V, W, src_loc at = src_loc::current()) { return unmodelled(at); }
+  template <typename T, typename U> bool spinToPosition(T, U, src_loc at = src_loc::current()) { return unmodelled(at); }
+  template <typename T, typename U> bool spinToPosition(T, U, bool, src_loc at = src_loc::current()) { return unmodelled(at); }
+  template <typename T, typename U, typename V, typename W> bool spinToPosition(T, U, V, W, src_loc at = src_loc::current()) { return unmodelled(at); }
+  template <typename T, typename U, typename V, typename W> bool spinToPosition(T, U, V, W, bool, src_loc at = src_loc::current()) { return unmodelled(at); }
+  double position(unitsType = deg, src_loc at = src_loc::current())  { sim::note("a motor's position", at); return 0; }
+  double velocity(unitsType = pct, src_loc at = src_loc::current())  { sim::note("a motor's velocity", at); return 0; }
   template <typename... A> double current(A...)     { return 0; }
   template <typename... A> double torque(A...)      { return 0; }
+  template <typename... A> double power(A...)       { return 0; }
+  template <typename... A> double efficiency(A...)  { return 0; }
   template <typename... A> double temperature(A...) { return 25; }
   template <typename... A> void setPosition(A...) {}
-  template <typename... A> void setVelocity(A...) {}
+  template <typename... A> void setReversed(A...) {}
+  template <typename... A> void setBrake(A...) {}
+  void setVelocity(double v, unitsType u) { set_v = v; set_u = u; }     // used by a later bare spin()
   template <typename... A> void setStopping(A...) {}
   template <typename... A> void setMaxTorque(A...) {}
   template <typename... A> void setTimeout(A...) {}
   void resetPosition() {}
   bool isSpinning() { return false; }
 
+  bool isDone() { return true; }
+  bool installed() { return true; }
+
   // Free speed of the cartridge, rpm.
   double cartridge_rpm() const { return gearing == ratio6_1 ? 600 : gearing == ratio18_1 ? 200 : 100; }
+
+  double    set_v = 100;           // what setVelocity() last asked for
+  unitsType set_u = pct;
+private:
+  bool unmodelled(const src_loc& at) { sim::note("spinFor() or spinToPosition()", at); return true; }
 };
 
-// A motor_group only needs to answer one question for the simulation: which
-// cartridge its motors use. It keeps a POINTER to its first motor and asks
+// A motor_group answers one question for the simulation -- which cartridge its
+// motors use -- and records spin() and stop() like a single motor does, so an
+// intake built from two motors is still seen. If the group is one side of the
+// drive, the voltage goes to that side of the chassis instead (devices.cpp).
+//
+// It keeps a POINTER to its first motor and asks
 // later, rather than copying the cartridge now -- the drive motors are defined
 // in robot-config.cpp and the chassis in main.cpp, and C++ does not promise
 // which file's globals are constructed first.
 class motor_group {
 public:
   const motor* first = nullptr;
+  const char*  name  = "motor group";    // from robot-config.cpp's symbol table
+  const char*  side  = nullptr;          // "left" or "right" on the chassis's own two groups
   motor_group() {}
   // The first parameter is spelled out as a motor on purpose. A fully generic
   // `template <typename... M> motor_group(M&...)` would also match COPYING a
   // motor_group -- a better match than the copy constructor for a non-const
   // argument -- and silently take the group's address as if it were a motor.
   template <typename... M> motor_group(motor& m0, M&...) : first(&m0) {}
-  template <typename... A> void spin(A...) {}
-  template <typename... A> void stop(A...) {}
-  template <typename... A> bool spinFor(A...) { return true; }
-  template <typename... A> double position(A...) { return 0; }
-  template <typename... A> double velocity(A...) { return 0; }
-  template <typename... A> void setVelocity(A...) {}
+  void spin(directionType d, double value, unitsType u, src_loc at = src_loc::current());
+  void spin(directionType d, src_loc at = src_loc::current());
+  void stop(src_loc at = src_loc::current());
+  void stop(brakeType b, src_loc at = src_loc::current());
+  template <typename... A> bool spinFor(A... a) { motor m; return m.spinFor(a...); }
+  template <typename... A> bool spinToPosition(A... a) { motor m; return m.spinToPosition(a...); }
+  double position(unitsType = deg, src_loc at = src_loc::current()) { sim::note("a motor's position", at); return 0; }
+  double velocity(unitsType = pct, src_loc at = src_loc::current()) { sim::note("a motor's velocity", at); return 0; }
+  template <typename... A> double current(A...)     { return 0; }
+  template <typename... A> double temperature(A...) { return 25; }
+  void setVelocity(double v, unitsType u) { set_v = v; set_u = u; }
   template <typename... A> void setStopping(A...) {}
   template <typename... A> void setPosition(A...) {}
+  template <typename... A> void setTimeout(A...) {}
+  template <typename... A> void setMaxTorque(A...) {}
   void resetPosition() {}
+  bool isSpinning() { return false; }
+  bool isDone() { return true; }
+  int  count() { return 0; }
+  double    set_v = 100;
+  unitsType set_u = pct;
 };
 
 // --------------------------------------------------------------- sensors ---
+// Every reading is zero and leaves a note (see the top of this file).
+#define VEXSIM_READS(ret, method, what, ...) \
+  ret method(__VA_ARGS__ __VA_OPT__(,) src_loc at = src_loc::current()) { sim::note(what, at); return ret{}; }
+
 class inertial {
 public:
   inertial(int = 0) {}
   template <typename T> inertial(int, T) {}
-  template <typename... A> double rotation(A...) { return 0; }
-  template <typename... A> double heading(A...)  { return 0; }
-  template <typename... A> double angle(A...)    { return 0; }
+  VEXSIM_READS(double, rotation, "the inertial sensor", unitsType = deg)
+  VEXSIM_READS(double, heading,  "the inertial sensor", unitsType = deg)
+  VEXSIM_READS(double, angle,    "the inertial sensor", unitsType = deg)
+  VEXSIM_READS(double, yaw,      "the inertial sensor", unitsType = deg)
   template <typename... A> double pitch(A...)    { return 0; }
   template <typename... A> double roll(A...)     { return 0; }
-  template <typename... A> double yaw(A...)      { return 0; }
+  template <typename... A> double acceleration(A...) { return 0; }
   template <typename... A> void setRotation(A...) {}
   template <typename... A> void setHeading(A...) {}
   template <typename... A> void calibrate(A...) {}
@@ -246,28 +333,106 @@ public:
 class rotation {
 public:
   rotation(int = 0, bool = false) {}
-  template <typename... A> double position(A...) { return 0; }
-  template <typename... A> double angle(A...)    { return 0; }
-  template <typename... A> double velocity(A...) { return 0; }
+  VEXSIM_READS(double, position, "a rotation sensor", unitsType = deg)
+  VEXSIM_READS(double, angle,    "a rotation sensor", unitsType = deg)
+  VEXSIM_READS(double, velocity, "a rotation sensor", unitsType = dps)
   template <typename... A> void setPosition(A...) {}
   void resetPosition() {}
   void setReversed(bool) {}
+  bool installed() { return true; }
 };
 
 class encoder {
 public:
   encoder() {}
   encoder(triport::port&) {}
-  template <typename... A> double position(A...) { return 0; }
-  template <typename... A> double rotation(A...) { return 0; }
-  template <typename... A> double velocity(A...) { return 0; }
+  VEXSIM_READS(double, position, "an encoder", unitsType = deg)
+  VEXSIM_READS(double, rotation, "an encoder", unitsType = deg)
+  VEXSIM_READS(double, velocity, "an encoder", unitsType = dps)
   template <typename... A> void setPosition(A...) {}
+  template <typename... A> void setRotation(A...) {}
   void resetRotation() {}
 };
 
-struct digital_in { digital_in(triport::port&) {} int value() { return 0; } };
-struct limit      { limit(triport::port&) {} int pressing() { return 0; } int value() { return 0; } };
-struct bumper     { bumper(triport::port&) {} int pressing() { return 0; } int value() { return 0; } };
+class distance {
+public:
+  distance(int = 0) {}
+  VEXSIM_READS(double, objectDistance,   "a distance sensor", distanceUnits = mm)
+  VEXSIM_READS(double, value,            "a distance sensor")
+  VEXSIM_READS(double, objectVelocity,   "a distance sensor")
+  VEXSIM_READS(int,    objectRawSize,    "a distance sensor")
+  VEXSIM_READS(bool,   isObjectDetected, "a distance sensor")
+  template <typename... A> void changed(A...) {}
+  bool installed() { return true; }
+};
+
+class optical {
+public:
+  template <typename... A> optical(A...) {}
+  VEXSIM_READS(double,     hue,          "an optical sensor")
+  VEXSIM_READS(double,     brightness,   "an optical sensor", bool = false)
+  VEXSIM_READS(vex::color, color,        "an optical sensor")
+  VEXSIM_READS(bool,       isNearObject, "an optical sensor")
+  template <typename... A> void setLight(A...) {}
+  template <typename... A> void setLightPower(A...) {}
+  template <typename... A> void integrationTime(A...) {}
+  template <typename... A> void objectDetected(A...) {}
+  template <typename... A> void objectLost(A...) {}
+  template <typename... A> void objectDetectThreshold(A...) {}
+  template <typename... A> void gestureEnable(A...) {}
+  void gestureDisable() {}
+  bool installed() { return true; }
+};
+
+class gps {
+public:
+  gps(int = 0) {}
+  template <typename... A> gps(int, double, A...) {}
+  VEXSIM_READS(double, xPosition, "the GPS sensor", distanceUnits = mm)
+  VEXSIM_READS(double, yPosition, "the GPS sensor", distanceUnits = mm)
+  VEXSIM_READS(double, heading,   "the GPS sensor", unitsType = deg)
+  VEXSIM_READS(double, rotation,  "the GPS sensor", unitsType = deg)
+  VEXSIM_READS(int,    quality,   "the GPS sensor")
+  template <typename... A> void setOrigin(A...) {}
+  template <typename... A> void setLocation(A...) {}
+  template <typename... A> void setHeading(A...) {}
+  template <typename... A> void setRotation(A...) {}
+  template <typename... A> void calibrate(A...) {}
+  bool isCalibrating() { return false; }
+  bool installed() { return true; }
+};
+
+// Three-wire inputs.
+#define VEXSIM_SWITCH(type, what)                                     \
+  struct type {                                                       \
+    type(triport::port&) {}                                           \
+    VEXSIM_READS(int, pressing, what)                                 \
+    VEXSIM_READS(int, value, what, unitsType = pct)                   \
+    template <typename F> void pressed(F) {}                          \
+    template <typename F> void released(F) {}                         \
+    template <typename F> void changed(F) {}                          \
+  };
+VEXSIM_SWITCH(digital_in, "a digital input")
+VEXSIM_SWITCH(limit,      "a limit switch")
+VEXSIM_SWITCH(bumper,     "a bumper switch")
+VEXSIM_SWITCH(analog_in,  "an analog input")
+VEXSIM_SWITCH(line,       "a line tracker")
+VEXSIM_SWITCH(light,      "a light sensor")
+#undef VEXSIM_SWITCH
+
+struct pot {
+  pot(triport::port&) {}
+  VEXSIM_READS(double, angle, "a potentiometer", unitsType = deg)
+  VEXSIM_READS(double, value, "a potentiometer", unitsType = pct)
+  template <typename F> void changed(F) {}
+};
+struct potV2 : pot { using pot::pot; };
+
+struct led {
+  led(triport::port&) {}
+  void on() {}
+  void off() {}
+};
 
 // ------------------------------------------------------------ pneumatics ---
 class digital_out {
@@ -305,12 +470,17 @@ struct vision {
 // A task body never runs: main.cpp starts a display loop as a task, and that
 // is an infinite loop. Creating the task object is harmless; running it would
 // hang the simulator.
+//
+// Started from inside a routine, though, a task may well be running the intake
+// -- so that leaves a note. Sleeping is waiting: it uses match time.
+inline constexpr const char* BACKGROUND = "a background task or thread";
 class task {
 public:
   task() {}
-  task(int (*)()) {}
-  task(int (*)(void*), void*) {}
-  static void sleep(std::uint32_t) {}
+  task(int (*)(), src_loc at = src_loc::current()) { sim::note(BACKGROUND, at); }
+  task(int (*)(), std::int32_t, src_loc at = src_loc::current()) { sim::note(BACKGROUND, at); }
+  task(int (*)(void*), void*, src_loc at = src_loc::current()) { sim::note(BACKGROUND, at); }
+  static void sleep(std::uint32_t ms, src_loc at = src_loc::current());
   void stop() {}
   void suspend() {}
   void resume() {}
@@ -318,13 +488,18 @@ public:
 class thread {
 public:
   thread() {}
-  thread(int (*)()) {}
-  thread(void (*)()) {}
-  thread(int (*)(void*), void*) {}
+  thread(int (*)(), src_loc at = src_loc::current()) { sim::note(BACKGROUND, at); }
+  thread(void (*)(), src_loc at = src_loc::current()) { sim::note(BACKGROUND, at); }
+  thread(int (*)(void*), void*, src_loc at = src_loc::current()) { sim::note(BACKGROUND, at); }
+  thread(void (*)(void*), void*, src_loc at = src_loc::current()) { sim::note(BACKGROUND, at); }
   void interrupt() {}
   void join() {}
+  void detach() {}
 };
-namespace this_thread { inline void sleep_for(std::uint32_t) {} }
+namespace this_thread {
+  void sleep_for(std::uint32_t ms, src_loc at = src_loc::current());
+  inline void yield() {}
+}
 
 class competition {
 public:
@@ -349,26 +524,14 @@ void wait(double amount, timeUnits u, src_loc at = src_loc::current());
 // than "a motor on port 8". Overloads for anything that records; everything
 // else (the brain, the controller) is accepted and ignored.
 void vexsim_name(vex::motor& d, const char* n);
+void vexsim_name(vex::motor_group& d, const char* n);
 void vexsim_name(vex::digital_out& d, const char* n);
 void vexsim_name(vex::pneumatics& d, const char* n);
 template <typename T> void vexsim_name(T&, const char*) {}
 
-// Exactly the same includes, in the same order, as the real vex.h -- so the
-// team's own headers are found and read as they would be on the brain.
-// "robot-config.h" and "autons.h" are the TEAM's files (staged by the build);
-// "auto-Template/drive.h" resolves to the mock, and the other template headers
-// to the team's own copies.
-#include "robot-config.h"
-#include "auto-Template/odom.h"
-#include "auto-Template/drive.h"
-#include "auto-Template/util.h"
-#include "auto-Template/PID.h"
-#include "autons.h"
-
-#define waitUntil(condition)                                                   \
-  do {                                                                         \
-    wait(5, msec);                                                             \
-  } while (!(condition))
-
-#define repeat(iterations)                                                     \
-  for (int iterator = 0; iterator < iterations; iterator++)
+// The team's OWN vex.h, staged by the build under this name. It includes their
+// robot-config.h, the template's headers and autons.h -- and anything the team
+// has added to it since -- in their order. The two proprietary headers it opens
+// with, v5.h and v5_vcs.h, are empty files here: everything they would have
+// declared is above.
+#include "team_vex.h"

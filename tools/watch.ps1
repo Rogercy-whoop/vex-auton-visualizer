@@ -19,8 +19,14 @@ param(
 )
 
 $Root = Split-Path -Parent $PSScriptRoot
-if (-not $Project) {
-  $live = @('Desktop\117V-test-2026-07-27T06-53-04', 'Desktop\vex\117V-test-2026-07-27T06-53-04') |
+$build = @{ Profile = $Profile; DevKit = $DevKit }
+if ($Project) {
+  # someone else's project: keep its results out of out\, which is published
+  $build.Project = $Project
+  $build.Package = Join-Path $Root "results\$(Split-Path $Project -Leaf)"
+} else {
+  $live = @('Desktop\117V-test-2026-07-27T06-53-04', 'Desktop\vex\117V-test-2026-07-27T06-53-04',
+            'Desktop\vex\2025-2026\117V-test-2026-07-27T06-53-04') |
     ForEach-Object { Join-Path $env:USERPROFILE $_ } |
     Where-Object { Test-Path (Join-Path $_ 'src\autons.cpp') } | Select-Object -First 1
   $Project = if ($live) { $live } else { Join-Path $Root 'reference\117V-test-2026-07-27T06-53-04' }
@@ -42,7 +48,7 @@ while ($true) {
     $last = $now
     Write-Host ""
     Write-Host "[$(Get-Date -Format HH:mm:ss)] change detected, rebuilding..."
-    & (Join-Path $PSScriptRoot 'build.ps1') -Project $Project -Profile $Profile -DevKit $DevKit
+    & (Join-Path $PSScriptRoot 'build.ps1') @build
     Write-Host "[$(Get-Date -Format HH:mm:ss)] done -- press F5 in the browser"
   }
   Start-Sleep -Seconds 1

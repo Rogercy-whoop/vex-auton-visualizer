@@ -19,6 +19,11 @@ struct Routine {
   void (*fn)();
 };
 
+// "1.0" or "1.2": which generation of the template the project was built on.
+// Read from the symbol table too -- v1.2 is the one whose util.cpp defines
+// clamp_min_voltage().
+extern const char* const VEXSIM_TEMPLATE;
+
 extern const Routine VEXSIM_ROUTINES[];
 extern const int     VEXSIM_N_ROUTINES;
 

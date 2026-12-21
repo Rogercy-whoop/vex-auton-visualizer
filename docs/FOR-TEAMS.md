@@ -32,8 +32,11 @@ three files it swaps for stand-ins:
 | file | replaced by | why |
 |---|---|---|
 | `include/vex.h` | [`mock/vex.h`](../mock/vex.h) | the real one only compiles for the V5 brain |
-| `include/auto-Template/drive.h` | [`mock/auto-Template/drive.h`](../mock/auto-Template/drive.h) | same signatures, so the team's calls still compile |
-| `src/auto-Template/drive.cpp` | [`mock/drive.cpp`](../mock/drive.cpp) | records each move instead of driving motors |
+| `include/<template>/drive.h` | [`mock/auto-Template/drive.h`](../mock/auto-Template/drive.h) | same signatures, so the team's calls still compile |
+| `src/<template>/drive.cpp` | [`mock/drive.cpp`](../mock/drive.cpp) | records each move instead of driving motors |
+
+(`<template>` is `JAR-Template` in the public release and `auto-Template` in our
+club's copy. The build finds it.)
 
 Everything else — `autons.cpp`, `robot-config.cpp`, `main.cpp`, the team's own
 helpers, and the rest of the template — is their real code. Then:
@@ -52,22 +55,25 @@ Nothing is found by reading source code as text.
 
 ### 1. Run it themselves
 
-Needs a Windows laptop and about ten minutes, once.
+Needs a Windows laptop and about ten minutes, once. Follow the
+[quick start](../README.md#quick-start-windows), then describe the robot: copy
+[`profiles/TEMPLATE.json`](../profiles/TEMPLATE.json) into the VEXcode project
+folder, rename it `vexsim-profile.json`, and fill it in using
+[the profile guide](../profiles/README.md).
 
-1. Download this repository (**Code → Download ZIP** on GitHub) and unzip it.
-2. Install [w64devkit](https://github.com/skeeto/w64devkit/releases) — one zip,
-   no installer. Note where its `bin` folder ends up.
-3. Copy [`profiles/TEMPLATE.json`](../profiles/TEMPLATE.json) into your VEXcode
-   project folder, rename it `vexsim-profile.json`, and fill it in using
-   [the profile guide](../profiles/README.md).
-4. In the unzipped folder, run:
-   ```bat
-   .\build.bat -Project "D:\path\to\your\VEXcode\project" -DevKit "D:\w64devkit\bin"
-   ```
-5. Open `viewer\index.html`.
+Results go to `results\<project name>\`, which is never published.
 
-To iterate, run `.\watch.bat` with the same arguments, edit in VEXcode, save,
-and press F5 in the browser.
+To rebuild on every save, run
+
+```bat
+.\watch.bat -Project "D:\path\to\your\VEXcode\project"
+```
+
+then edit in VEXcode, save, and press F5 in the browser.
+
+The compiler is looked for in this folder, beside it, in `C:\` and `D:\`, and in
+Downloads and on the Desktop. If it is somewhere else, pass
+`-DevKit "its folder"` to `build.bat` once; the location is remembered.
 
 ### 2. Through one person with the toolchain
 
@@ -104,6 +110,7 @@ The first build for a new team is worth reading carefully. It prints:
 
 ```
   [2/3] reading symbol tables
+        template  v1.0 or v1.1
         routines  test, zuo, superzuo, skillszuo, lanyou, superyou
         devices   Brain, Controller1, descore, Gyro, intake, leftA, ...
 ```
@@ -115,6 +122,10 @@ The first build for a new team is worth reading carefully. It prints:
   normally writes both files together, so this only happens after hand-editing.
 - If a routine prints `STOPPED: ran past 3 min`, it waits on a sensor
   (`waitUntil(...)`), which never changes in simulation.
+- Functions that only set constants, or never drive the robot, are listed as
+  *not shown*.
+- If it stops with *"This project's Drive class has been customised"*, the team
+  has added something to the template's `drive.h`. The message names it.
 
 Then open the viewer and check one routine against what the robot is known to
 do on the field before trusting the rest.

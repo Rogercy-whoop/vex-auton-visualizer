@@ -4,6 +4,11 @@
 *.obj
 build/
 
+# Other projects' results (run.bat), and where the compiler was found
+results/
+w64devkit/
+.devkit
+
 # Editor / OS noise
 .vscode/
 .idea/

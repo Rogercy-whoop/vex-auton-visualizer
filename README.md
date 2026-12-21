@@ -1,6 +1,6 @@
 # VEX Auton Visualizer
 
-**See where a VEX V5 autonomous routine will actually go — in about two seconds, without a field.**
+**See where a VEX V5 autonomous routine will actually go — in seconds, without a field.**
 
 It compiles a team's real, unmodified VEXcode project on a laptop, replays each autonomous routine through the robot's own PID control loop, and draws the result on a to-scale 2025–26 *Push Back* field: where each move really ends, which moves run out of time before they arrive, where the robot stops against a goal, which blocks the intake collects — and, for any moment on the timeline, which line of the team's code is running.
 
@@ -32,7 +32,7 @@ When the compiler builds `autons.cpp`, it only needs each function's **signature
 
 So nothing parses or interprets C++. The file that gets simulated is, byte for byte, the file that gets uploaded.
 
-**The seam is exactly three files wide.** The build compiles the team's whole project as written, swapping only `vex.h`, `auto-Template/drive.h` and `auto-Template/drive.cpp` for stand-ins. Everything else — routines, device configuration, `main.cpp`, the team's helpers, the rest of the template — is the team's real code. Two more things come straight from the compiler rather than from reading source:
+**The seam is exactly three files wide.** The build compiles the team's whole project as written, swapping only the SDK's `vex.h` and the template's `drive.h` and `drive.cpp` for stand-ins. Everything else — routines, device configuration, `main.cpp`, the team's helpers, the rest of the template — is the team's real code. Two more things come straight from the compiler rather than from reading source:
 
 - **Which routines exist, and what each device is called**, are read from the compiled object files' **symbol tables** with `nm`.
 - **Which line made each move** is captured by a defaulted `std::source_location` parameter on every mock function. C++ fills default arguments in at the *call site*, so the mock learns the caller's file and line while the team's calls stay exactly as written.
@@ -63,29 +63,32 @@ The project is three layers, kept deliberately apart:
 
 ## Quick start (Windows)
 
-1. Install [w64devkit](https://github.com/skeeto/w64devkit/releases) — a single zip, no installer.
-2. Clone or download this repository.
-3. Run:
-   ```bat
-   .\build.bat -DevKit "D:\path\to\w64devkit\bin"
-   ```
-   (`-DevKit` can be left off if w64devkit is unpacked at `D:\w64devkit`.)
-4. Open [`viewer/index.html`](viewer/index.html). No server is needed.
+For any VEXcode Pro V5 project built on [JAR-Template](https://github.com/JacksonAreaRobotics/JAR-Template), v1.0 to v1.2. Your code is not changed, and nothing is uploaded anywhere.
 
-To iterate, leave `.\watch.bat` running: edit and save in VEXcode, then press **F5**.
+1. **Download this repository** (green **Code** button → *Download ZIP*) and unzip it.
+2. **Get a compiler.** Download [w64devkit](https://github.com/skeeto/w64devkit/releases) (the `x64` file), run it, and extract it into the folder from step 1. It installs nothing and needs no admin rights.
+3. **Drag your VEXcode project folder onto `run.bat`**, or double-click `run.bat` and choose the folder. If Windows warns about an unknown publisher, choose *More info → Run anyway*.
+4. Your routines open in the browser. **Drag the robot to where you start.**
 
-**For another team's robot:** `.\build.bat -Project "D:\path\to\their\project"`, with a filled-in [robot profile](profiles/README.md) in their project folder. The full guide — including how to build for a team without them installing anything — is in **[docs/FOR-TEAMS.md](docs/FOR-TEAMS.md)**.
+After changing your code, run it again. The first run takes about 20 seconds; after an edit it is about 5, because only the file you changed is compiled again.
+
+The simulator assumes a 15 × 15 in robot until you describe yours in a short [robot profile](profiles/README.md). The rest — gains, timeouts, wheel size, gearing — is read from your code.
+
+**What it needs from your code:** JAR-Template's `Drive` class, a tank drive, and routines written as `void name()` in `autons.cpp`. LemLib, EZ-Template, PROS and holonomic drives are not supported.
+
+More ways to run it, including rebuilding on every save and packaging results for someone else, are in **[docs/FOR-TEAMS.md](docs/FOR-TEAMS.md)**.
 
 ---
 
 ## Where things are
 
 ```
+run.bat                drop your project folder on this
 build.bat, watch.bat   build once / rebuild on every save  (the work is in tools/)
 
 mock/                  THE STAND-INS — the only files swapped out of a team's project
   vex.h                  the VEX SDK surface: motors, pneumatics, controller, tasks
-  auto-Template/drive.h  the Drive class, same signatures as the template
+  auto-Template/drive.h  the Drive class, same signatures as the template (v1.0 to v1.2)
   drive.cpp              the Drive bodies: record each move, drive nothing
   devices.cpp            what the fake devices do, and the simulated clock
   recorder.h, .cpp       the action log, each entry stamped with file and line
@@ -134,7 +137,7 @@ Building the simulator meant reading our control template line by line. The full
 
 A simulator is only useful if it is honest about where it is guessing.
 
-**What was checked.** The simulated routes for our routines were compared against how those routines ran on the field during the 2025–26 season, and they matched what we saw. Two calibrations come from observed behaviour: a capacity of six blocks and a loader rate of about 265 ms per block, both read off what `lanyou` is known to do (see [finding 12](docs/FINDINGS.md)). The software is regression-tested: the rebuilt recorder reproduces every routine's action count and duration exactly, and a routine run from 0° and from 90° gives paths that are exact rotations of each other.
+**What was checked.** The simulated routes for our routines were compared against how those routines ran on the field during the 2025–26 season, and they matched what we saw. Two calibrations come from observed behaviour: a capacity of six blocks and a loader rate of about 265 ms per block, both read off what `lanyou` is known to do (see [finding 12](docs/FINDINGS.md)). The software is regression-tested: the rebuilt recorder reproduces every routine's action count and duration exactly, and a routine run from 0° and from 90° gives paths that are exact rotations of each other. The control loops were checked against the originals: the template's real `drive.cpp`, compiled and run in closed loop against the same drivetrain model, gives the same path as the simulator at every 10 ms step, for both v1.0 and v1.2 (1,256 and 2,280 steps, within 0.0001 in). That shows the *code* is reproduced faithfully; it says nothing about whether the drivetrain model matches a real robot.
 
 **What was not.** The three drivetrain constants — load factor, response time and dead band — were never measured; they are estimates, with the dead band set to the value at which turns settle, as they do on the robot. So the *structure* of a result ("this drive times out", "this reverse move falls well short") is dependable, while exact inches are not. The Push Back field has since been taken down for the new season; calibration against a real field is the first item on the roadmap.
 
@@ -142,7 +145,9 @@ A simulator is only useful if it is honest about where it is guessing.
 
 - **The intake model reports geometry, not success.** It says which blocks passed through the capture zone, not that the robot got them — approach angle and roller grip are not modelled. Its most useful output is the opposite: the wedge sweeping empty floor means the path missed.
 - **Oblique impacts are not simulated past the impact.** The path ends there, with a warning.
-- **Odometry-driven moves are not simulated.** A routine using `drive_to_point()` is shown up to that line.
+- **Odometry is assumed to be perfect.** `drive_to_point()`, `drive_to_pose()` and `turn_to_point()` are simulated as if the robot always knew exactly where it was. Real odometry drifts, most of all without tracking wheels.
+- **Sensors always read zero.** If a routine reads a distance, optical, rotation or inertial sensor, the viewer lists the line and warns that anything decided from it may be wrong. `spinFor()` and background tasks get the same treatment.
+- **The field is Push Back, 2025–26.** Routines written for another season's game run, but the obstacles will be the wrong ones.
 - **Field positions are marked by confidence** in [`viewer/field.js`](viewer/field.js): confirmed against the drawing's tick marks, or placed from the official render.
 
 ---
@@ -169,4 +174,4 @@ In order. Details, and what each item actually needs, are in [NOTES-future.md](N
 2. **Edit in the browser.** Compile C++ in the page itself (clang built for WebAssembly), so a team can drop in their project, change a number, re-simulate and save it back to VEXcode — nothing to install at all.
 3. **Scoring prediction**, from measured intake and alignment tolerances.
 4. **Route optimisation**, using the calibrated simulator as the objective function.
-5. **Odometry**, so routines using `drive_to_point()` can be simulated.
+5. **Other games.** The recorder and simulator do not depend on the game; a new season needs a new field.

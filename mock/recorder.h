@@ -46,12 +46,19 @@ struct Geometry {
   double wheel_diameter = 0;
   double wheel_ratio    = 0;
   double gyro_scale     = 0;
-  const vex::motor* drive_motor = nullptr;
+  const vex::motor* drive_motor = nullptr;    // first motor of the left side
+  const vex::motor* right_motor = nullptr;    // and of the right
+  bool odom = false;                          // was a tracking setup chosen?
 };
 extern Geometry geometry;
+
+// Which generation of the template the project was built on, set by the build
+// (see harness/registry.h). "1.2" changed how moves end; see viewer/sim.js.
+extern const char* template_version;
 
 std::string build_json(const std::string& routine_name, bool overran);
 void        reset();          // wipe the log and the clock between routines
 size_t      action_count();
+bool        did_something(bool drive_only);  // did anything move? or just: did the robot?
 
 }  // namespace sim

@@ -2,13 +2,16 @@
 // ============================================================================
 //  mock/auto-Template/drive.h  --  THE SEAM
 // ----------------------------------------------------------------------------
-//  Stands in for the template's auto-Template/drive.h. It sits at the same
-//  relative path so that `#include "auto-Template/drive.h"` -- in the team's own
-//  autons.h -- finds this file instead of the real one.
+//  Stands in for the template's own drive.h. The build copies it over the
+//  staged one -- JAR-Template/drive.h in a fresh download of the template,
+//  auto-Template/drive.h in our club's -- so the team's own includes find this
+//  file instead of the real one.
 //
 //  Every public member of the real Drive class is here, with the same name and
 //  type, so any team's code that touches the chassis compiles unchanged: user
 //  code reaches into chassis.DriveL, the template's odometry into chassis.odom.
+//  It is the UNION of the template's releases, v1.0 to v1.2: where they differ
+//  the argument counts differ too, so each project finds its own version.
 //
 //  Only the BODIES differ, and they live in mock/drive.cpp. When g++ compiles
 //  autons.cpp it needs only these signatures; it leaves a placeholder for each
@@ -24,7 +27,9 @@
 
 enum drive_setup {
   ZERO_TRACKER_NO_ODOM, ZERO_TRACKER_ODOM, TANK_ONE_ENCODER, TANK_ONE_ROTATION,
-  TANK_TWO_ENCODER, TANK_TWO_ROTATION, HOLONOMIC_TWO_ENCODER, HOLONOMIC_TWO_ROTATION
+  TANK_TWO_ENCODER, TANK_TWO_ROTATION, HOLONOMIC_TWO_ENCODER, HOLONOMIC_TWO_ROTATION,
+  // renamed or added in v1.2
+  TANK_ONE_FORWARD_ENCODER, TANK_ONE_FORWARD_ROTATION, TANK_ONE_SIDEWAYS_ENCODER, TANK_ONE_SIDEWAYS_ROTATION
 };
 
 class Drive {
@@ -51,6 +56,8 @@ public:
   float swing_max_voltage = 0, swing_kp = 0, swing_ki = 0, swing_kd = 0, swing_starti = 0;
   float swing_settle_error = 0, swing_settle_time = 0, swing_timeout = 0;
   float desired_heading = 0;
+  float drive_min_voltage = 0, boomerang_lead = 0, boomerang_setback = 0;   // v1.2
+  bool  wing_open = false, climb_open = false, pto_open = false;            // our club's copy
 
   Drive(enum ::drive_setup drive_setup, vex::motor_group DriveL, vex::motor_group DriveR,
         int gyro_port, float wheel_diameter, float wheel_ratio, float gyro_scale,
@@ -68,9 +75,11 @@ public:
 
   void drive_with_voltage(float leftVoltage, float rightVoltage, src_loc at = src_loc::current());
 
-  float get_absolute_heading();
-  float get_left_position_in();
-  float get_right_position_in();
+  void drive_stop(vex::brakeType mode, src_loc at = src_loc::current());    // v1.2
+
+  float get_absolute_heading(src_loc at = src_loc::current());
+  float get_left_position_in(src_loc at = src_loc::current());
+  float get_right_position_in(src_loc at = src_loc::current());
 
   void set_turn_constants(float turn_max_voltage, float turn_kp, float turn_ki, float turn_kd, float turn_starti, src_loc at = src_loc::current());
   void set_drive_constants(float drive_max_voltage, float drive_kp, float drive_ki, float drive_kd, float drive_starti, src_loc at = src_loc::current());
@@ -103,22 +112,38 @@ public:
   void position_track();
   static int position_track_task();
   vex::task odom_task;
-  float get_X_position();
-  float get_Y_position();
+  float get_X_position(src_loc at = src_loc::current());
+  float get_Y_position(src_loc at = src_loc::current());
 
-  // Recorded but not yet simulated: they depend on odometry, which the
-  // simulator does not model. The viewer says so when a routine uses them.
+  // Moves that steer by odometry. v1.2 put drive_min_voltage before the other
+  // voltages, which is why each overload appears with two argument counts.
   void drive_to_point(float X_position, float Y_position, src_loc at = src_loc::current());
   void drive_to_point(float X_position, float Y_position, float drive_max_voltage, float heading_max_voltage, src_loc at = src_loc::current());
   void drive_to_point(float X_position, float Y_position, float drive_max_voltage, float heading_max_voltage, float drive_settle_error, float drive_settle_time, float drive_timeout, src_loc at = src_loc::current());
   void drive_to_point(float X_position, float Y_position, float drive_max_voltage, float heading_max_voltage, float drive_settle_error, float drive_settle_time, float drive_timeout, float drive_kp, float drive_ki, float drive_kd, float drive_starti, float heading_kp, float heading_ki, float heading_kd, float heading_starti, src_loc at = src_loc::current());
+  void drive_to_point(float X_position, float Y_position, float drive_min_voltage, float drive_max_voltage, float heading_max_voltage, src_loc at = src_loc::current());
+  void drive_to_point(float X_position, float Y_position, float drive_min_voltage, float drive_max_voltage, float heading_max_voltage, float drive_settle_error, float drive_settle_time, float drive_timeout, src_loc at = src_loc::current());
+  void drive_to_point(float X_position, float Y_position, float drive_min_voltage, float drive_max_voltage, float heading_max_voltage, float drive_settle_error, float drive_settle_time, float drive_timeout, float drive_kp, float drive_ki, float drive_kd, float drive_starti, float heading_kp, float heading_ki, float heading_kd, float heading_starti, src_loc at = src_loc::current());
+  void drive_to_pose(float X_position, float Y_position, float angle, src_loc at = src_loc::current());
+  void drive_to_pose(float X_position, float Y_position, float angle, float lead, float setback, float drive_min_voltage, src_loc at = src_loc::current());
+  void drive_to_pose(float X_position, float Y_position, float angle, float lead, float setback, float drive_min_voltage, float drive_max_voltage, float heading_max_voltage, src_loc at = src_loc::current());
+  void drive_to_pose(float X_position, float Y_position, float angle, float lead, float setback, float drive_min_voltage, float drive_max_voltage, float heading_max_voltage, float drive_settle_error, float drive_settle_time, float drive_timeout, src_loc at = src_loc::current());
+  void drive_to_pose(float X_position, float Y_position, float angle, float lead, float setback, float drive_min_voltage, float drive_max_voltage, float heading_max_voltage, float drive_settle_error, float drive_settle_time, float drive_timeout, float drive_kp, float drive_ki, float drive_kd, float drive_starti, float heading_kp, float heading_ki, float heading_kd, float heading_starti, src_loc at = src_loc::current());
   void turn_to_point(float X_position, float Y_position, src_loc at = src_loc::current());
   void turn_to_point(float X_position, float Y_position, float extra_angle_deg, src_loc at = src_loc::current());
   void turn_to_point(float X_position, float Y_position, float extra_angle_deg, float turn_max_voltage, float turn_settle_error, float turn_settle_time, float turn_timeout, src_loc at = src_loc::current());
   void turn_to_point(float X_position, float Y_position, float extra_angle_deg, float turn_max_voltage, float turn_settle_error, float turn_settle_time, float turn_timeout, float turn_kp, float turn_ki, float turn_kd, float turn_starti, src_loc at = src_loc::current());
 
-  float get_ForwardTracker_position();
-  float get_SidewaysTracker_position();
+  // Holonomic drives move sideways, which the drivetrain model cannot, so this
+  // is recorded and the path ends there.
+  void holonomic_drive_to_pose(float X_position, float Y_position, src_loc at = src_loc::current());
+  void holonomic_drive_to_pose(float X_position, float Y_position, float angle, src_loc at = src_loc::current());
+  void holonomic_drive_to_pose(float X_position, float Y_position, float angle, float drive_max_voltage, float heading_max_voltage, src_loc at = src_loc::current());
+  void holonomic_drive_to_pose(float X_position, float Y_position, float angle, float drive_max_voltage, float heading_max_voltage, float drive_settle_error, float drive_settle_time, float drive_timeout, src_loc at = src_loc::current());
+  void holonomic_drive_to_pose(float X_position, float Y_position, float angle, float drive_max_voltage, float heading_max_voltage, float drive_settle_error, float drive_settle_time, float drive_timeout, float drive_kp, float drive_ki, float drive_kd, float drive_starti, float heading_kp, float heading_ki, float heading_kd, float heading_starti, src_loc at = src_loc::current());
+
+  float get_ForwardTracker_position(src_loc at = src_loc::current());
+  float get_SidewaysTracker_position(src_loc at = src_loc::current());
 
   // Driver control. Defined WEAKLY in mock/drive.cpp: our template defines
   // control_arcade and control_holonomic in drive.cpp but leaves control_tank

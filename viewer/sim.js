@@ -23,12 +23,19 @@
 //  They differ by exactly the start orientation. st.h is a field heading;
 //  st.hOff converts, once, at the top of each move.
 //
+//  TWO GENERATIONS OF THE TEMPLATE. v1.0/v1.1 (which our club uses) end every
+//  move with stop(hold). v1.2 dropped that so moves can be chained, and the
+//  motors keep running at their last voltage until something else commands
+//  them. The build works out which one a project has; endMove() acts on it.
+//
 //  Re-running on a drag costs a few thousand ticks and is the price of the
 //  robot no longer being able to drive through a goal.
 // ============================================================================
 
 const wrap180 = (a) => { while (a >= 180) a -= 360; while (a < -180) a += 360; return a; };
 const clamp   = (v, lo, hi) => (v > hi ? hi : v < lo ? lo : v);
+const wrap90  = (a) => { while (a >= 90) a -= 180; while (a < -90) a += 180; return a; };
+const RAD = Math.PI / 180;
 
 // ---------------------------------------------------------------------------
 //  PID -- transcription of PID.cpp
@@ -84,6 +91,9 @@ function stepChassis(st, vL, vR, R, world) {
   const P = R.sim, dt = P.tick_ms / 1000;
   const vmax = P.vmax_in_s * P.load_factor;
 
+  // drive + heading can ask one side for more than 12 V. The battery has no more.
+  vL = clamp(vL, -12, 12); vR = clamp(vR, -12, 12);
+
   const tL = Math.abs(vL) < P.v_dead ? 0 : (vL / 12) * vmax;   // dead band
   const tR = Math.abs(vR) < P.v_dead ? 0 : (vR / 12) * vmax;
 
@@ -133,6 +143,14 @@ function stepChassis(st, vL, vR, R, world) {
 // voltage command from drive_with_voltage() ends with them.
 function brake(st) { st.sL = 0; st.sR = 0; st.vL = 0; st.vR = 0; }
 
+// How a move ends depends on the template's version: v1.0 brakes, v1.2 leaves
+// the last voltage on the motors. Either way the next move may need to know
+// which heading is being held.
+function endMove(st, vL, vR, heading) {
+  if (st.v12) { st.vL = vL; st.vR = vR; } else brake(st);
+  st.held = heading;
+}
+
 const HANG_LIMIT_MS = 30000;                        // a timeout of 0 would loop forever
 
 // Collects contacts during one move, keeping the most severe.
@@ -153,7 +171,14 @@ function runDrive(st, a, R, ticks, moveIdx, world) {            // drive.cpp:191
   // robot was placed. st.h is a FIELD heading, because obstacles live on the
   // field. The two differ by exactly the start orientation, so every commanded
   // heading is converted once, here.
-  const target = a.heading_deg + st.hOff;
+  //
+  // drive_distance(d) names no heading. v1.0 holds the last one commanded; v1.2
+  // holds whatever the robot is at when the move starts.
+  const asked  = !a.no_heading ? a.heading_deg
+               : st.v12 ? st.h - st.hOff
+               : st.held !== null ? st.held : a.heading_deg;
+  const target = asked + st.hOff;
+  let vL = 0, vR = 0;
 
   const drivePID   = new PID(a.distance_in, a.drive_kp, a.drive_ki, a.drive_kd,
                              a.drive_starti, a.settle_error, a.settle_time, a.timeout);
@@ -169,17 +194,18 @@ function runDrive(st, a, R, ticks, moveIdx, world) {            // drive.cpp:191
     const headingErr = wrap180(target - st.h);
     const dOut = clamp(drivePID.compute(driveErr),     -a.drive_max_v,   a.drive_max_v);
     const hOut = clamp(headingPID.compute(headingErr), -a.heading_max_v, a.heading_max_v);
-    contact = noteContact(contact, stepChassis(st, dOut + hOut, dOut - hOut, R, world), st.t);
+    vL = dOut + hOut; vR = dOut - hOut;
+    contact = noteContact(contact, stepChassis(st, vL, vR, R, world), st.t);
     ticks.push({ t: st.t, x: st.x, y: st.y, h: st.h, move: moveIdx, ik: st.ik, pl: st.plate });
     if (st.t - t0 >= HANG_LIMIT_MS) { hung = true; break; }
   }
-  brake(st);
+  endMove(st, vL, vR, asked);
 
   const achieved = (st.encL + st.encR) / 2 - startAvg;
   return {
     type: 'drive', i: a.i, ms: st.t - t0,
     asked: a.distance_in, achieved, gap: a.distance_in - achieved,
-    headingAsked: a.heading_deg, headingEnd: st.h - st.hOff,
+    headingAsked: asked, headingEnd: st.h - st.hOff,
     headingGap: wrap180(target - st.h),
     exit: hung ? 'hung' : drivePID.exitReason(), timeout: a.timeout, contact,
   };
@@ -190,16 +216,16 @@ function runTurn(st, a, R, ticks, moveIdx, world) {             // drive.cpp:140
   const pid = new PID(wrap180(target - st.h), a.turn_kp, a.turn_ki, a.turn_kd,
                       a.turn_starti, a.settle_error, a.settle_time, a.timeout);
   const t0 = st.t;
-  let hung = false, contact = null;
+  let hung = false, contact = null, out = 0;
 
   while (!pid.is_settled()) {
     const err = wrap180(target - st.h);
-    const out = clamp(pid.compute(err), -a.turn_max_v, a.turn_max_v);
+    out = clamp(pid.compute(err), -a.turn_max_v, a.turn_max_v);
     contact = noteContact(contact, stepChassis(st, out, -out, R, world), st.t);
     ticks.push({ t: st.t, x: st.x, y: st.y, h: st.h, move: moveIdx, ik: st.ik, pl: st.plate });
     if (st.t - t0 >= HANG_LIMIT_MS) { hung = true; break; }
   }
-  brake(st);
+  endMove(st, out, -out, a.heading_deg);
 
   return {
     type: 'turn', i: a.i, ms: st.t - t0,
@@ -218,24 +244,136 @@ function runSwing(st, a, R, ticks, moveIdx, world) {              // drive.cpp:2
   const pid = new PID(wrap180(target - st.h), a.swing_kp, a.swing_ki, a.swing_kd,
                       a.swing_starti, a.settle_error, a.settle_time, a.timeout);
   const t0 = st.t;
-  let hung = false, contact = null;
+  let hung = false, contact = null, vL = 0, vR = 0;
 
   while (!pid.is_settled()) {
     const out = clamp(pid.compute(wrap180(target - st.h)), -a.clamp_v, a.clamp_v);
     // left:  DriveL.spin(fwd, out)      and DriveR holds
     // right: DriveR.spin(reverse, out)  and DriveL holds
-    const vL = a.side === 'left' ? out : 0;
-    const vR = a.side === 'left' ? 0 : -out;
+    vL = a.side === 'left' ? out : 0;
+    vR = a.side === 'left' ? 0 : -out;
     contact = noteContact(contact, stepChassis(st, vL, vR, R, world), st.t);
     ticks.push({ t: st.t, x: st.x, y: st.y, h: st.h, move: moveIdx, ik: st.ik, pl: st.plate });
     if (st.t - t0 >= HANG_LIMIT_MS) { hung = true; break; }
   }
-  brake(st);
+  endMove(st, vL, vR, a.heading_deg);
 
   return {
     type: 'swing', side: a.side, i: a.i, ms: st.t - t0,
     headingAsked: a.heading_deg, headingEnd: st.h - st.hOff,
     headingGap: wrap180(target - st.h),
+    exit: hung ? 'hung' : pid.exitReason(), timeout: a.timeout, contact,
+  };
+}
+
+// ---------------------------------------------------------------------------
+//  Moves that steer by odometry
+//
+//  drive_to_point(24, 24) means coordinates in the frame set_coordinates()
+//  laid down: +Y is heading 0, +X is heading 90. codePos() converts the
+//  robot's field position into it.
+//
+//  ASSUMPTION, and a real one: the odometry is perfect. The robot always knows
+//  exactly where it is. A real one drifts, most of all without tracking wheels.
+// ---------------------------------------------------------------------------
+function codePos(st) {
+  const o = st.odom, dx = st.x - o.fx, dy = st.y - o.fy, c = Math.cos(st.hOff * RAD), s = Math.sin(st.hOff * RAD);
+  return { X: o.X + dx * c - dy * s, Y: o.Y + dx * s + dy * c };
+}
+// The same frame the other way round: a point in the code's coordinates -> field.
+function toFieldPt(o, hOff, X, Y) {
+  const u = X - o.X, v = Y - o.Y, c = Math.cos(hOff * RAD), s = Math.sin(hOff * RAD);
+  return { x: o.fx + u * c + v * s, y: o.fy - u * s + v * c };
+}
+const bearing = (dX, dY) => Math.atan2(dX, dY) / RAD;                     // 0 = +Y, clockwise
+
+// util.cpp in v1.2: has the robot crossed the line through the target,
+// perpendicular to its line of approach?
+const lineSettled = (X, Y, deg, p) => (Y - p.Y) * Math.cos(deg * RAD) <= -(X - p.X) * Math.sin(deg * RAD);
+const minVoltage = (out, mn) => (out < 0 && out > -mn ? -mn : out > 0 && out < mn ? mn : out);
+function scaled(d, h) {                               // left/right_voltage_scaling(): keep the ratio at 12 V
+  const r = Math.max(Math.abs(d + h), Math.abs(d - h)) / 12;
+  return r > 1 ? [(d + h) / r, (d - h) / r] : [d + h, d - h];
+}
+
+function runToPoint(st, a, R, ticks, moveIdx, world) {           // drive_to_point, and v1.2's drive_to_pose
+  const pose = a.type === 'drive_to_pose';
+  const here = () => st.h - st.hOff;
+  let p = codePos(st);
+  const dist0 = Math.hypot(a.x - p.X, a.y - p.Y), t0 = st.t;
+  const drivePID   = new PID(dist0, a.drive_kp, a.drive_ki, a.drive_kd, a.drive_starti,
+                             a.settle_error, a.settle_time, a.timeout);
+  const headingPID = new PID(0, a.heading_kp, a.heading_ki, a.heading_kd, a.heading_starti);
+  const lineDeg = pose ? a.heading_deg : bearing(a.x - p.X, a.y - p.Y);
+  let prevLine = lineSettled(a.x, a.y, lineDeg, p);
+  const side0 = pose && lineSettled(a.x, a.y, lineDeg + 90, p);
+  let crossedCentre = false, crossedLine = false, hung = false, contact = null, vL = 0, vR = 0;
+
+  while (!drivePID.is_settled()) {
+    p = codePos(st);
+    if (st.v12) {                                       // v1.0 has no such exit
+      const line = lineSettled(a.x, a.y, lineDeg, p);
+      if (line && !prevLine) { crossedLine = true; break; }
+      prevLine = line;
+    }
+    const dist = Math.hypot(a.x - p.X, a.y - p.Y);
+    let driveErr = dist, headingErr;
+    if (pose) {                                         // chase a carrot behind the target
+      if (lineSettled(a.x, a.y, lineDeg + 90, p) !== side0) crossedCentre = true;
+      const back = a.lead * dist + a.setback;
+      const cX = a.x - Math.sin(a.heading_deg * RAD) * back, cY = a.y - Math.cos(a.heading_deg * RAD) * back;
+      driveErr   = Math.hypot(cX - p.X, cY - p.Y);
+      headingErr = wrap180(bearing(cX - p.X, cY - p.Y) - here());
+      if (driveErr < a.settle_error || crossedCentre || driveErr < a.setback) {
+        headingErr = wrap180(a.heading_deg - here());
+        driveErr = dist;
+      }
+    } else {
+      headingErr = wrap180(bearing(a.x - p.X, a.y - p.Y) - here());
+    }
+
+    const scale = Math.cos(headingErr * RAD);           // facing away? drive backwards
+    let dOut = drivePID.compute(driveErr) * scale;
+    let hOut = headingPID.compute(wrap90(headingErr));
+    if (!pose && driveErr < a.settle_error) hOut = 0;
+    dOut = clamp(dOut, -Math.abs(scale) * a.drive_max_v, Math.abs(scale) * a.drive_max_v);
+    hOut = clamp(hOut, -a.heading_max_v, a.heading_max_v);
+    [vL, vR] = st.v12 ? scaled(minVoltage(dOut, a.drive_min_v), hOut) : [dOut + hOut, dOut - hOut];
+
+    contact = noteContact(contact, stepChassis(st, vL, vR, R, world), st.t);
+    ticks.push({ t: st.t, x: st.x, y: st.y, h: st.h, move: moveIdx, ik: st.ik, pl: st.plate });
+    if (st.t - t0 >= HANG_LIMIT_MS) { hung = true; break; }
+  }
+  endMove(st, vL, vR, here());                          // v1.0: desired_heading = where it ended up
+
+  p = codePos(st);
+  const left = Math.hypot(a.x - p.X, a.y - p.Y);
+  return {
+    type: pose ? 'pose' : 'point', i: a.i, ms: st.t - t0,
+    asked: dist0, achieved: dist0 - left, gap: left,
+    headingAsked: pose ? a.heading_deg : undefined, headingEnd: here(),
+    headingGap: pose ? wrap180(a.heading_deg - here()) : 0,
+    exit: hung ? 'hung' : crossedLine ? 'arrived' : drivePID.exitReason(), timeout: a.timeout, contact,
+  };
+}
+
+function runTurnToPoint(st, a, R, ticks, moveIdx, world) {
+  const aim = () => { const p = codePos(st); return bearing(a.x - p.X, a.y - p.Y) + a.extra_deg; };
+  const error = () => wrap180(aim() - (st.h - st.hOff));
+  const pid = new PID(0, a.turn_kp, a.turn_ki, a.turn_kd, a.turn_starti, a.settle_error, a.settle_time, a.timeout);
+  const t0 = st.t, asked = wrap180(aim());
+  let hung = false, contact = null, out = 0;
+  while (!pid.is_settled()) {
+    out = clamp(pid.compute(error()), -a.turn_max_v, a.turn_max_v);
+    contact = noteContact(contact, stepChassis(st, out, -out, R, world), st.t);
+    ticks.push({ t: st.t, x: st.x, y: st.y, h: st.h, move: moveIdx, ik: st.ik, pl: st.plate });
+    if (st.t - t0 >= HANG_LIMIT_MS) { hung = true; break; }
+  }
+  const gap = error();
+  endMove(st, out, -out, st.h - st.hOff);
+  return {
+    type: 'aim', i: a.i, ms: st.t - t0,
+    headingAsked: asked, headingEnd: wrap180(st.h - st.hOff), headingGap: gap,
     exit: hung ? 'hung' : pid.exitReason(), timeout: a.timeout, contact,
   };
 }
@@ -270,7 +408,7 @@ function ruleMatches(rule, motors) {
   const keys = rule ? Object.keys(rule) : [];
   if (!keys.length) return false;
   return keys.every(k => {
-    const want = rule[k], have = motors[k] || 'stop';
+    const want = rule[k], have = motors[k.toLowerCase()] || 'stop';      // Intake or intake
     return want === 'spin' ? have !== 'stop' : have === want;
   });
 }
@@ -287,12 +425,27 @@ function intakeMode(R, motors) {
 // ---------------------------------------------------------------------------
 function intentPath(log, start) {
   const pts = [{ x: start.x, y: start.y, h: start.h }];
-  let x = start.x, y = start.y, h = start.h, hOff = start.h;
+  const v12 = (log.geometry || {}).template === '1.2';
+  let x = start.x, y = start.y, h = start.h, hOff = start.h, odom = null;
   for (const a of log.actions) {
+    if (a.type === 'set_heading' && odom) odom = { fx: x, fy: y, ...codePos({ x, y, hOff, odom }) };
     if (a.type === 'set_heading' || a.type === 'set_coordinates') hOff = h - a.heading_deg;
+    if (a.type === 'set_coordinates') odom = { fx: x, fy: y, X: a.x, Y: a.y };
+    if (odom && (a.type === 'drive_to_point' || a.type === 'drive_to_pose' || a.type === 'turn_to_point')) {
+      const p = toFieldPt(odom, hOff, a.x, a.y);
+      const face = Math.hypot(p.x - x, p.y - y) > 0.01 ? bearing(p.x - x, p.y - y) : h;
+      if (a.type === 'turn_to_point') h = face + a.extra_deg;
+      else {
+        // it backs up when the point is behind it, so it ends facing the other way
+        h = a.type === 'drive_to_pose' ? a.heading_deg + hOff
+          : Math.abs(wrap180(face - h)) > 90 ? face + 180 : face;
+        x = p.x; y = p.y;
+      }
+      pts.push({ x, y, h });
+    }
     if (a.type === 'turn' || a.type === 'swing') { h = a.heading_deg + hOff; pts.push({ x, y, h }); }
     if (a.type === 'drive') {
-      h = a.heading_deg + hOff;
+      if (!(a.no_heading && (v12 || odom))) h = a.heading_deg + hOff;     // else: holds its heading
       const r = h * Math.PI / 180;
       x += a.distance_in * Math.sin(r);
       y += a.distance_in * Math.cos(r);
@@ -325,14 +478,18 @@ function simulate(log, R0, start, opts) {
   // wheel ratio x wheel circumference, all read from the Drive constructor in
   // their main.cpp. Only if the log lacks them does robot.js's figure stand.
   const g = log.geometry || {};
-  const vmax = (g.cartridge_rpm > 0 && g.wheel_ratio > 0 && g.wheel_diameter_in > 0)
-    ? g.cartridge_rpm * g.wheel_ratio * Math.PI * g.wheel_diameter_in / 60
+  // A project with no drive motors listed yet is taken to have blue cartridges.
+  const vmax = (g.wheel_ratio > 0 && g.wheel_diameter_in > 0)
+    ? (g.cartridge_rpm || 600) * g.wheel_ratio * Math.PI * g.wheel_diameter_in / 60
     : R0.sim.vmax_in_s;
   const R = { ...R0, sim: { ...R0.sim, vmax_in_s: vmax } };
 
   const st = { x: start.x, y: start.y, h: start.h, hOff: start.h,
                sL: 0, sR: 0, vL: 0, vR: 0, encL: 0, encR: 0, t: 0,
-               ik: 0, motors: {}, plate: false };
+               ik: 0, motors: {}, plate: false,
+               v12: g.template === '1.2',        // which template: see endMove()
+               held: null,                       // heading the last move held, in the code's frame
+               odom: null };                     // { field point, code point } once tracking starts
   const ticks = [{ t: 0, x: st.x, y: st.y, h: st.h, move: -1, ik: 0, pl: false }];
   const moves = [], events = [], contacts = [], spans = [];
   let abort = null;
@@ -352,24 +509,44 @@ function simulate(log, R0, start, opts) {
         st.vL = a.left_v; st.vR = a.right_v;
         break;
 
+      case 'side_voltage':                  // chassis.DriveL.spin(...) and the like
+        if (a.side === 'left') { st.vL = a.volts; if (a.mode === 'hold') st.sL = 0; }
+        else                   { st.vR = a.volts; if (a.mode === 'hold') st.sR = 0; }
+        break;
+
       case 'set_heading':
       case 'set_coordinates':
         // Re-zeroing the gyro: from here on, the code's headings are measured
         // from wherever the robot is now pointing, which reads as heading_deg.
+        // It turns the odometry's axes too, but not the position it has reached.
+        if (a.type === 'set_heading' && st.odom) st.odom = { fx: st.x, fy: st.y, ...codePos(st) };
         st.hOff = st.h - a.heading_deg;
+        st.held = a.heading_deg;
+        if (a.type === 'set_coordinates') st.odom = { fx: st.x, fy: st.y, X: a.x, Y: a.y };
         break;
 
       case 'drive_to_point':
+      case 'drive_to_pose':
       case 'turn_to_point':
-        // These steer by odometry, which is not simulated. Past this point the
-        // robot's position would be a guess, so the path ends here and says so.
-        abort = { move: a.i, name: a.type, t: st.t, reason: 'unsimulated', line: a.line, file: a.file };
+        // Odometry only runs if main.cpp chose a tracking setup and the routine
+        // has called set_coordinates(). On the robot, without both, the position
+        // never changes and the move chases a point it can never see itself reach.
+        if (!g.odom || !st.odom) {
+          abort = { move: a.i, name: a.type, t: st.t, reason: g.odom ? 'no-coordinates' : 'no-odom' };
+        } else {
+          m = (a.type === 'turn_to_point' ? runTurnToPoint : runToPoint)(st, a, R, ticks, idx, world);
+          moves.push(m);
+        }
+        break;
+
+      case 'holonomic_drive_to_pose':       // sideways motion: the plant has none
+        abort = { move: a.i, name: a.type, t: st.t, reason: 'holonomic' };
         break;
 
       case 'motor':
         // The intake's mode comes from the team's own motor names and the
         // rules in their robot profile -- see intakeMode() above.
-        st.motors[a.name] = a.action === 'stop' ? 'stop' : (a.dir === 'reverse' ? 'reverse' : 'fwd');
+        st.motors[a.name.toLowerCase()] = a.action === 'stop' ? 'stop' : (a.dir === 'reverse' ? 'reverse' : 'fwd');
         st.ik = intakeMode(R, st.motors);
         events.push({ tick: ticks.length - 1, x: st.x, y: st.y, action: a });
         break;
